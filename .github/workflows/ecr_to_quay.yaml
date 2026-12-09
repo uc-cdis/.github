@@ -1,0 +1,133 @@
+# Copies a private release image from ECR to public Quay, so Gen3 operators outside our own
+# deployments can patch. Called from a `uc-cdis/<repo>-private` repo, which publishes
+# `gen3/<repo>:<tag>` in ECR as `quay.io/cdis/<repo>:<tag>`.
+#
+# The job runs in the calling repo's `quay-publish` environment.
+#
+# Example caller, on the private repo's default branch:
+#
+#   on:
+#     workflow_dispatch:
+#       inputs:
+#         tag:
+#           description: "Private release tag to publish, such as 16.0.1-private"
+#           required: true
+#           type: string
+#   jobs:
+#     publish:
+#       uses: uc-cdis/.github/.github/workflows/ecr_to_quay.yaml@master
+#       with:
+#         tag: ${{ inputs.tag }}
+#       secrets: inherit
+name: ECR to Quay
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: "Private release tag to publish, such as 16.0.1-private"
+        required: true
+        type: string
+      AWS_ECR_REGISTRY:
+        required: false
+        type: string
+        default: "707767160287.dkr.ecr.us-east-1.amazonaws.com"
+    secrets:
+      ECR_AWS_ACCESS_KEY_ID:
+        required: true
+      ECR_AWS_SECRET_ACCESS_KEY:
+        required: true
+      QUAY_USERNAME:
+        required: true
+      QUAY_ROBOT_TOKEN:
+        required: true
+
+concurrency:
+  group: ecr-to-quay-${{ github.repository }}-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Copy ${{ inputs.tag }} from ECR to Quay
+    runs-on: ubuntu-latest
+    environment: quay-publish
+    permissions:
+      contents: read
+    env:
+      TAG: ${{ inputs.tag }}
+      ECR_REGISTRY: ${{ inputs.AWS_ECR_REGISTRY }}
+    steps:
+      - name: Check the tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          # Only release tags. Branch images (`private_<name>`) never go to Quay.
+          if [[ ! "$TAG" =~ ^[0-9]+\.[0-9]+\.[0-9]+-private$ ]]; then
+            echo "::error::'$TAG' is not a private release tag such as 16.0.1-private"
+            exit 1
+          fi
+
+          if ! gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${TAG}" --silent; then
+            echo "::error::Tag $TAG does not exist in ${GITHUB_REPOSITORY}"
+            exit 1
+          fi
+
+          # uc-cdis/fence-private publishes gen3/fence to quay.io/cdis/fence
+          repo_name="${GITHUB_REPOSITORY#*/}"
+          service="${repo_name%-private}"
+          if [[ "$service" == "$repo_name" ]]; then
+            echo "::error::${repo_name} is not named <repo>-private"
+            exit 1
+          fi
+          echo "SOURCE=${ECR_REGISTRY}/gen3/${service}:${TAG}" >> "$GITHUB_ENV"
+          echo "TARGET=quay.io/cdis/${service}:${TAG}" >> "$GITHUB_ENV"
+
+      - name: Login to ECR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.ECR_REGISTRY }}
+          username: ${{ secrets.ECR_AWS_ACCESS_KEY_ID }}
+          password: ${{ secrets.ECR_AWS_SECRET_ACCESS_KEY }}
+
+      - name: Login to Quay.io
+        uses: docker/login-action@v3
+        with:
+          registry: quay.io
+          username: ${{ secrets.QUAY_USERNAME }}
+          password: ${{ secrets.QUAY_ROBOT_TOKEN }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Copy the image
+        run: |
+          set -euo pipefail
+
+          digest() {
+            docker buildx imagetools inspect "$1" --format '{{json .Manifest}}' | jq -r .digest
+          }
+
+          source_digest="$(digest "$SOURCE")"
+          echo "Source: ${SOURCE}@${source_digest}"
+
+          # A published tag is never overwritten. Rerunning for the same image is a no-op.
+          if target_digest="$(digest "$TARGET" 2>/dev/null)"; then
+            if [[ "$target_digest" == "$source_digest" ]]; then
+              echo "${TARGET} already has ${source_digest}"
+              exit 0
+            fi
+            echo "::error::${TARGET} already exists with a different digest, ${target_digest}"
+            exit 1
+          fi
+
+          docker buildx imagetools create -t "$TARGET" "$SOURCE"
+
+          target_digest="$(digest "$TARGET")"
+          if [[ "$target_digest" != "$source_digest" ]]; then
+            echo "::error::${TARGET} has digest ${target_digest}, expected ${source_digest}"
+            exit 1
+          fi
+          echo "Published ${TARGET}@${target_digest}"
+          docker buildx imagetools inspect "$TARGET"
