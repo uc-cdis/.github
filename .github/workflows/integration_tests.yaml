@@ -11,6 +11,17 @@ on:
       QUAY_ORG:
         required: false
         type: string
+      # set for private repos, whose branch images are never pushed to Quay: the branch image
+      # is deployed from <PRIVATE_IMAGE_REGISTRY>/<QUAY_REPO> instead
+      PRIVATE_TEST:
+        required: false
+        type: boolean
+        default: false
+      # registry and path prefix of private branch images. Only Amazon ECR is supported.
+      PRIVATE_IMAGE_REGISTRY:
+        required: false
+        type: string
+        default: "707767160287.dkr.ecr.us-east-1.amazonaws.com/gen3"
       # set this for service PRs to select tests pertaining to the service under test
       # must match the marker used for the service, please look at the `markers` section of pyproject.toml
       SERVICE_TO_TEST:
@@ -125,6 +136,8 @@ jobs:
           HELM_BRANCH: ${{ inputs.HELM_BRANCH }}
           QUAY_REPO: ${{ inputs.QUAY_REPO }}
           QUAY_ORG: ${{ inputs.QUAY_ORG }}
+          PRIVATE_TEST: ${{ inputs.PRIVATE_TEST }}
+          PRIVATE_IMAGE_REGISTRY: ${{ inputs.PRIVATE_IMAGE_REGISTRY }}
           IS_NIGHTLY_RUN: ${{ inputs.IS_NIGHTLY_RUN }}
           TEST_LABELS: ${{ inputs.TEST_LABELS }}
           CI_ENV: ${{ inputs.CI_ENV }}
