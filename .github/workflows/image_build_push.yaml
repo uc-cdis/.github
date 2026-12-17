@@ -1,3 +1,5 @@
+# Deprecated: use image_build_push_native.yaml, which builds each architecture on its own
+# runner. Every run of this workflow posts a warning annotation saying so.
 name: Build Image and Push to Registries
 
 on:
@@ -58,6 +60,11 @@ jobs:
     name: Build Image and Push
     runs-on: ubuntu-latest
     steps:
+      - name: Deprecation warning
+        shell: bash
+        run: |
+          echo "::warning title=Deprecated image build workflow::uc-cdis/.github image_build_push.yaml is deprecated. In ${GITHUB_WORKFLOW_REF%@*}, change 'uses:' to uc-cdis/.github/.github/workflows/image_build_push_native.yaml@master. It takes the same inputs and secrets, except BUILD_ARGS, which it does not support yet, and BUILD_PLATFORMS, which it ignores: it always builds linux/amd64 and linux/arm64."
+
       # https://github.com/docker/login-action#quayio
       - name: Login to Quay.io
         uses: docker/login-action@v3
