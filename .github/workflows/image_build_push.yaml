@@ -69,7 +69,7 @@ jobs:
       - name: Deprecation warning
         shell: bash
         run: |
-          message="uc-cdis/.github image_build_push.yaml is deprecated. In ${GITHUB_WORKFLOW_REF%@*}, change 'uses:' to uc-cdis/.github/.github/workflows/image_build_push_native.yaml@master. It takes the same inputs and secrets, except BUILD_ARGS, which it does not support yet, and BUILD_PLATFORMS, which it ignores: it always builds linux/amd64 and linux/arm64."
+          message="uc-cdis/.github image_build_push.yaml is deprecated. In ${GITHUB_WORKFLOW_REF%@*}, change 'uses:' to uc-cdis/.github/.github/workflows/image_build_push_native.yaml@master. It takes the same inputs and secrets, except BUILD_ARGS, which it does not support yet, and BUILD_PLATFORMS, which it ignores: it always builds linux/amd64 and linux/arm64. Its job names differ, so if ${GITHUB_REPOSITORY} requires the '<calling job> / Build Image and Push' status check to pass, replace it with '<calling job> / Merge Multi-Arch Manifests' in the repo settings (Branches or Rules) before merging the switch. Until then that PR cannot merge, since the old check never reports."
           echo "::error title=Deprecated image build workflow::${message}"
           {
             echo "## :warning: Deprecated image build workflow"
