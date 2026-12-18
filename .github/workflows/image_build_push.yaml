@@ -1,3 +1,5 @@
+# Deprecated: use image_build_push_native.yaml, which builds each architecture on its own
+# runner. Every run of this workflow reports a failing, non-blocking check saying so.
 name: Build Image and Push to Registries
 
 on:
@@ -54,6 +56,28 @@ on:
         required: true
 
 jobs:
+  # The job name is the notice: it shows as its own failing row in the PR checks list. It
+  # is a separate job so the "Build Image and Push" check name, which callers may list as
+  # a required status check, stays the same. continue-on-error keeps the failure from
+  # reaching jobs that `needs` this workflow's caller job; they see success.
+  deprecation:
+    name: "DEPRECATED - switch to image_build_push_native.yaml"
+    runs-on: ubuntu-latest
+    permissions: {}
+    continue-on-error: true
+    steps:
+      - name: Deprecation warning
+        shell: bash
+        run: |
+          message="uc-cdis/.github image_build_push.yaml is deprecated. In ${GITHUB_WORKFLOW_REF%@*}, change 'uses:' to uc-cdis/.github/.github/workflows/image_build_push_native.yaml@master. It takes the same inputs and secrets, except BUILD_ARGS, which it does not support yet, and BUILD_PLATFORMS, which it ignores: it always builds linux/amd64 and linux/arm64. Its job names differ, so if ${GITHUB_REPOSITORY} requires the '<calling job> / Build Image and Push' status check to pass, replace it with '<calling job> / Merge Multi-Arch Manifests' in the repo settings (Branches or Rules) before merging the switch. Until then that PR cannot merge, since the old check never reports."
+          echo "::error title=Deprecated image build workflow::${message}"
+          {
+            echo "## :warning: Deprecated image build workflow"
+            echo
+            echo "${message}"
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit 1
+
   ci:
     name: Build Image and Push
     runs-on: ubuntu-latest
